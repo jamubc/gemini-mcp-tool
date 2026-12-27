@@ -20,7 +20,7 @@ describe("MCP Subsystem Integration: Tool Input Validation Contracts", () => {
   });
 
   test("fetch-chunk via the registry returns a cache-miss message (no spawn)", async () => {
-    const out = await executeTool("fetch-chunk", { cacheKey: "deadbeef", chunkIndex: 1 });
+    const out = await executeTool("fetch-chunk", { cacheKey: "0".repeat(32), chunkIndex: 1 });
     assert.match(out, /Cache miss/);
   });
 
@@ -46,7 +46,7 @@ describe("MCP Subsystem Integration: Tool Input Validation Contracts", () => {
       prompt: "x",
       changeMode: true,
       chunkIndex: 1,
-      chunkCacheKey: "deadbeef",
+      chunkCacheKey: "0".repeat(32),
     });
     assert.match(out, /Cache miss/);
   });
