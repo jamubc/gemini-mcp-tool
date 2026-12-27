@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { UnifiedTool } from './registry.js';
 import { processChangeModeOutput } from '../utils/geminiExecutor.js';
+import { isValidCacheKey } from '../utils/chunkCache.js';
 import { runWithBackend, withNotices } from '../backends/index.js';
 import {
   ERROR_MESSAGES,
@@ -29,8 +30,8 @@ export const askGeminiTool: UnifiedTool = {
 
     if (changeMode && chunkIndex && chunkCacheKey) {
       // Security: validate cacheKey format before any cache access
-      if (typeof chunkCacheKey !== 'string' || !/^[a-f0-9]{8}$/.test(chunkCacheKey)) {
-        return `❌ Invalid chunkCacheKey format. Expected 8 lowercase hex characters (got ${JSON.stringify(chunkCacheKey)}).`;
+      if (!isValidCacheKey(chunkCacheKey)) {
+        return `❌ Invalid chunkCacheKey format. Expected 32 lowercase hex characters (got ${JSON.stringify(chunkCacheKey)}).`;
       }
       return processChangeModeOutput(
         '', // empty for cache...

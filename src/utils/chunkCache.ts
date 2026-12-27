@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { EditChunk } from './changeModeChunker.js';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -11,40 +11,77 @@ interface CacheEntry {
   promptHash: string;
 }
 
-const CACHE_DIR = path.join(os.tmpdir(), 'gemini-mcp-chunks');
+// Per-user cache directory: a shared directory in os.tmpdir() lets another
+// local user pre-create or read entries (issue #113). POSIX systems get a uid
+// suffix; Windows already has a per-user temp dir and falls back to username.
+function cacheDirName(): string {
+  if (typeof process.getuid === 'function') {
+    return `gemini-mcp-chunks-${process.getuid()}`;
+  }
+  try {
+    return `gemini-mcp-chunks-${os.userInfo().username}`;
+  } catch {
+    return 'gemini-mcp-chunks';
+  }
+}
+
+const CACHE_DIR = path.join(os.tmpdir(), cacheDirName());
 const CACHE_TTL = 10 * 60 * 1000;
 const MAX_CACHE_FILES = 50;
+const CACHE_DIR_MODE = 0o700;
+const CACHE_FILE_MODE = 0o600;
+const CACHE_KEY_BYTES = 16; // 128-bit random capability key -> 32 hex chars
+
+/** Cache keys are 128-bit random tokens: 32 lowercase hex characters. */
+export const CACHE_KEY_RE = /^[a-f0-9]{32}$/;
+
+export function isValidCacheKey(key: unknown): key is string {
+  return typeof key === 'string' && CACHE_KEY_RE.test(key);
+}
 
 function ensureCacheDir(): void {
-  if (!fs.existsSync(CACHE_DIR)) {
-    fs.mkdirSync(CACHE_DIR, { recursive: true });
+  // Create owner-only; recursive mkdir only applies mode to newly created dirs,
+  // so chmod below also tightens a directory left world-readable by an older
+  // version of this tool.
+  fs.mkdirSync(CACHE_DIR, { recursive: true, mode: CACHE_DIR_MODE });
+
+  const stat = fs.lstatSync(CACHE_DIR);
+  if (!stat.isDirectory()) {
+    throw new Error(`Cache path is not a directory (possible symlink): ${CACHE_DIR}`);
   }
+  if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) {
+    throw new Error(`Cache directory is owned by another user: ${CACHE_DIR}`);
+  }
+  fs.chmodSync(CACHE_DIR, CACHE_DIR_MODE);
 }
 
 /**
  * Caches chunks from a changeMode response
- * @param prompt The original prompt (used for hash generation)
+ * @param prompt The original prompt (recorded as a hash in the entry metadata)
  * @param chunks The parsed and chunked edits
- * @returns A short cache key for retrieval
+ * @returns A random cache key for retrieval
  */
 export function cacheChunks(prompt: string, chunks: EditChunk[]): string {
   ensureCacheDir();
   cleanExpiredFiles(); // Cleanup on each write
-  
-  // Generate deterministic cache key from prompt
+
+  // Random capability key: a key derived from the prompt would let any client
+  // that knows the prompt read another session's cached chunks (issue #113).
   const promptHash = createHash('sha256').update(prompt).digest('hex');
-  const cacheKey = promptHash.slice(0, 8);
+  const cacheKey = randomBytes(CACHE_KEY_BYTES).toString('hex');
   const filePath = path.join(CACHE_DIR, `${cacheKey}.json`);
-  
+
   // Store with metadata
   const cacheData: CacheEntry = {
     chunks,
     timestamp: Date.now(),
     promptHash
   };
-  
+
   try {
-    fs.writeFileSync(filePath, JSON.stringify(cacheData));
+    fs.writeFileSync(filePath, JSON.stringify(cacheData), { mode: CACHE_FILE_MODE });
+    // Tighten a pre-existing file created by an older version (umask default).
+    fs.chmodSync(filePath, CACHE_FILE_MODE);
     Logger.debug(`Cached ${chunks.length} chunks to file: ${cacheKey}.json`);
   } catch (error) {
     Logger.error(`Failed to cache chunks: ${error}`);
@@ -59,9 +96,9 @@ export function cacheChunks(prompt: string, chunks: EditChunk[]): string {
  * @returns The cached chunks or null if expired/not found
  */
 export function getChunks(cacheKey: string): EditChunk[] | null {
-  // Primary validation: cacheKey must be exactly 8 lowercase hex chars (sha256 slice).
-  // This blocks path traversal payloads (../, absolute paths, etc.) at the source.
-  if (typeof cacheKey !== 'string' || !/^[a-f0-9]{8}$/.test(cacheKey)) {
+  // Primary validation: cacheKey must be exactly 32 lowercase hex chars
+  // (128-bit random token). This blocks path traversal payloads at the source.
+  if (!isValidCacheKey(cacheKey)) {
     Logger.debug(`Rejected invalid cacheKey format: ${JSON.stringify(cacheKey)}`);
     return null;
   }

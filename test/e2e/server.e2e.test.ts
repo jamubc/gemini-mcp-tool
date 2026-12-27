@@ -39,7 +39,7 @@ describe("MCP Protocol E2E: Server Lifecycle & System Tools", () => {
   test("fetch-chunk returns a clean cache-miss message for an unknown key", async (t) => {
     const res = await callTool(t, server, {
       name: "fetch-chunk",
-      arguments: { cacheKey: "00000000", chunkIndex: 1 },
+      arguments: { cacheKey: "0".repeat(32), chunkIndex: 1 },
     });
     assert.equal(res.isError ?? false, false);
     assert.match(textOf(res), /Cache miss/);

@@ -41,8 +41,8 @@ describe("MCP Subsystem Integration: changeMode Pipeline", () => {
     const first = await processChangeModeOutput(bigMultiEditResponse(), undefined, undefined, "prompt-big");
     assert.match(first, /Chunk 1 of 2/);
 
-    // The continuation must surface a real 8-char cache key.
-    const m = first.match(/cacheKey="([a-f0-9]{8})"/);
+    // The continuation must surface a real 32-char random cache key.
+    const m = first.match(/cacheKey="([a-f0-9]{32})"/);
     assert.ok(m, "expected a fetch-chunk cacheKey in the first chunk");
     const cacheKey = m![1];
 
@@ -57,13 +57,13 @@ describe("MCP Subsystem Integration: changeMode Pipeline", () => {
 
   test("fetch-chunk reports an out-of-range index", async () => {
     const first = await processChangeModeOutput(bigMultiEditResponse(), undefined, undefined, "prompt-range");
-    const cacheKey = first.match(/cacheKey="([a-f0-9]{8})"/)![1];
+    const cacheKey = first.match(/cacheKey="([a-f0-9]{32})"/)![1];
     const out = await fetchChunkTool.execute({ cacheKey, chunkIndex: 99 });
     assert.match(out, /Invalid chunk index/);
   });
 
   test("fetch-chunk reports a cache miss for an unknown (but well-formed) key", async () => {
-    const out = await fetchChunkTool.execute({ cacheKey: "00000000", chunkIndex: 1 });
+    const out = await fetchChunkTool.execute({ cacheKey: "0".repeat(32), chunkIndex: 1 });
     assert.match(out, /Cache miss/);
   });
 

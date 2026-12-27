@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { UnifiedTool } from './registry.js';
-import { getChunks } from '../utils/chunkCache.js';
+import { getChunks, isValidCacheKey } from '../utils/chunkCache.js';
 import { formatChangeModeResponse, summarizeChangeModeEdits } from '../utils/changeModeTranslator.js';
 import { Logger } from '../utils/logger.js';
 
@@ -35,10 +35,9 @@ export const fetchChunkTool: UnifiedTool = {
     Logger.debug(`Fetching chunk ${chunkIndex} with cache key: ${cacheKey}`);
     
     // Security: validate cacheKey format before any filesystem access
-    // cacheChunks() always generates 8 lowercase hex characters via sha256
-    const CACHE_KEY_RE = /^[a-f0-9]{8}$/;
-    if (typeof cacheKey !== 'string' || !CACHE_KEY_RE.test(cacheKey)) {
-      return `❌ Invalid cacheKey format. Expected 8 lowercase hex characters (got ${JSON.stringify(cacheKey)}).`;
+    // cacheChunks() always generates a random 128-bit, 32 lowercase hex key
+    if (!isValidCacheKey(cacheKey)) {
+      return `❌ Invalid cacheKey format. Expected 32 lowercase hex characters (got ${JSON.stringify(cacheKey)}).`;
     }
     
     // Retrieve cached chunks
